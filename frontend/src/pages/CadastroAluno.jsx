@@ -1,15 +1,20 @@
+import FotoPessoa from '../components/FotoPessoa'
+import AtalhoAdministrador from '../components/AtalhoAdministrador'
 import { useEffect, useRef, useState } from 'react'
 import { getStoredAuthUser } from '../authUser'
 import './CadastroAluno.css'
 import logo from '../assets/logo.png'
+import { ESCOLARIDADES } from '../constants/escolaridades'
 import { cpfValido, normalizarCpf } from '../utils/cpf'
+import { calcularRendaFamiliar } from '../utils/rendaFamiliar'
+import { consultarCpf } from '../utils/responsaveisApi'
 
 const vazio = {
   nome: '', religiao: '', dataNascimento: '', cpf: '', escola: '', rg: '', telefone: '', serie: '', periodo: '',
   relatoData: '', relatoTitulo: '', relato: '',
   nomeMae: '', nisMae: '', nascimentoMae: '', cpfMae: '', escolaridadeMae: '', rgMae: '', telefoneMae: '', profissaoMae: '', salarioMae: '', enderecoComercialMae: '',
   nomePai: '', nisPai: '', nascimentoPai: '', cpfPai: '', escolaridadePai: '', rgPai: '', telefonePai: '', profissaoPai: '', salarioPai: '', enderecoComercialPai: '',
-  cep: '', rua: '', bairro: '', numero: '', referencia: '', cidade: '', estado: '', tipoMoradia: 'Própria', agua: '', luz: '', gas: '', alimentacao: '', rendaTotal: '', rendaPerCapita: '', beneficio: 'Sim', nomeBeneficio: '', valorBeneficio: '',
+  cep: '', rua: '', bairro: '', numero: '', referencia: '', cidade: '', estado: '', tipoMoradia: 'Própria', agua: '', luz: '', gas: '', alimentacao: '', beneficio: 'Não', nomeBeneficio: '', valorBeneficio: '',
   problemaSaude: 'Não', problemaSaudeQual: '', tratamento: 'Não', tratamentoQual: '', alergia: 'Não', alergiaQual: '', doencasAnteriores: '',
   queixaPrincipal: '', medico: '', telefoneMedico: '', doenca: 'Não', doencaQual: '', operado: 'Não', operadoQual: '', anestesia: 'Não', cicatrizacao: 'Não', hemorragia: 'Não', habitos: '', antecedentes: '', outrosProblemas: '', autorizadoSairSozinho: '', declaracaoVeracidade: false, autorizaAtendimentoOdontologico: '',
 }
@@ -101,11 +106,7 @@ function CadastroAluno({ aoNavegar }) {
     const requisicao = ++requisicoesCpf.current[parentesco]
     setConsultasCpf((atual) => ({ ...atual, [parentesco]: { status: 'carregando', cpf } }))
     try {
-      const resposta = await fetch(`http://localhost:8000/api/responsaveis/por-cpf?cpf=${encodeURIComponent(cpf)}`, {
-        headers: { Accept: 'application/json', Authorization: `Bearer ${localStorage.getItem('auth_token')}` },
-      })
-      if (!resposta.ok) throw new Error('Falha ao consultar CPF')
-      const { responsavel } = await resposta.json()
+      const responsavel = await consultarCpf(cpf)
       if (requisicoesCpf.current[parentesco] !== requisicao) return
       if (responsavel) {
         setAluno((atual) => ({ ...atual, ...Object.fromEntries(Object.entries(CAMPOS_RESPONSAVEL).map(([campo, coluna]) => [
@@ -119,9 +120,25 @@ function CadastroAluno({ aoNavegar }) {
       setErroEtapa('Não foi possível consultar o CPF. Tente novamente.')
     }
   }
+  const rendas = calcularRendaFamiliar(aluno, familia)
   const campo = (nome, titulo, tipo = 'text', propriedades = {}) => {
+    if (nome === 'rendaTotal' || nome === 'rendaPerCapita') {
+      return <label className="campo-form">{titulo}<input type="number" name={nome} value={rendas[nome]} readOnly /></label>
+    }
     const parentesco = nome.endsWith('Mae') ? 'Mae' : nome.endsWith('Pai') ? 'Pai' : null
     const bloqueado = parentesco && !nome.startsWith('cpf') && !!consultasCpf[parentesco]?.responsavel
+    if (nome === 'serie') {
+      return <label className="campo-form">{titulo}<select name={nome} value={aluno[nome]} onChange={atualizarAluno}>
+        <option value="">Selecione o ano escolar</option>
+        {Array.from({ length: 9 }, (_, indice) => `${indice + 1}º ano`).map((ano) => <option key={ano} value={ano}>{ano}</option>)}
+      </select></label>
+    }
+    if (nome === 'escolaridadeMae' || nome === 'escolaridadePai') {
+      return <label className="campo-form">{titulo}<select name={nome} value={aluno[nome]} onChange={atualizarAluno} disabled={!!bloqueado}>
+        <option value="">Selecione a escolaridade</option>
+        {ESCOLARIDADES.map((opcao) => <option key={opcao} value={opcao}>{opcao}</option>)}
+      </select></label>
+    }
     return <label className="campo-form">{titulo}<input type={tipo} name={nome} value={aluno[nome]} onChange={atualizarAluno} readOnly={bloqueado} onBlur={nome === 'cpfMae' || nome === 'cpfPai' ? () => buscarResponsavel(parentesco) : undefined} {...propriedades} /></label>
   }
   const radio = (nome) => <span className="radios">{['Sim', 'Não'].map((opcao) => <label key={opcao}><input type="radio" name={nome} value={opcao} checked={aluno[nome] === opcao} onChange={atualizarAluno} />{opcao}</label>)}</span>
@@ -288,15 +305,18 @@ function CadastroAluno({ aoNavegar }) {
       }
       aoNavegar('alunos')
     } catch {
-      setErroEtapa('Erro de conexão. Verifique o servidor e tente novamente.')
+      setErroEtapa('Erro de conexão')
     }
   }
   const voltar = () => etapaAtual === 1 ? aoNavegar('alunos') : setEtapaAtual((atual) => atual - 1)
   const foto = (nome) => {
     const p = nome === 'fotoMae' ? 'Mae' : nome === 'fotoPai' ? 'Pai' : null
     const responsavel = p ? consultasCpf[p]?.responsavel : null
-    const previa = responsavel ? (responsavel.foto ? `http://localhost:8000/storage/${responsavel.foto}` : null) : previas[nome]
-    return <label className="foto"><span>{previa ? <img src={previa} alt="Prévia" /> : 'Foto'}</span><input type="file" accept="image/jpeg,image/png,image/webp" disabled={!!responsavel} onChange={(e) => selecionarArquivo(nome, e)} />{responsavel ? 'Foto cadastrada' : 'Enviar Foto'}</label>
+    const previa = previas[nome]
+    const imagem = responsavel
+      ? <FotoPessoa tipo="responsaveis" pessoa={responsavel} alt="Foto do responsável" alternativa="Foto" />
+      : (previa ? <img src={previa} alt="Prévia" /> : 'Foto')
+    return <label className="foto"><span>{imagem}</span><input type="file" accept="image/jpeg,image/png,image/webp" disabled={!!responsavel} onChange={(e) => selecionarArquivo(nome, e)} />{responsavel ? 'Foto cadastrada' : 'Enviar Foto'}</label>
   }
   const atualizarLista = (lista, setLista, indice, nome, valor) => setLista((atual) => atual.map((item, i) => i === indice ? { ...item, [nome]: valor } : item))
   const grupo = etapaAtual <= 5 ? 1 : etapaAtual <= 8 ? 2 : 3
@@ -310,16 +330,16 @@ function CadastroAluno({ aoNavegar }) {
         <div className="form-colunas">
           {foto('fotoAluno')}
           <div className="grade campos-crianca">
-            {campo('nome', 'Nome')}
+            {campo('nome', 'Nome*')}
             {campo('religiao', 'Religião')}
-            {campo('dataNascimento', 'Data de Nascimento', 'date')}
-            {campo('cpf', 'CPF')}
-            {campo('escola', 'Escola')}
-            {campo('rg', 'RG')}
+            {campo('dataNascimento', 'Data de Nascimento*', 'date')}
+            {campo('cpf', 'CPF*')}
+            {campo('escola', 'Escola*')}
+            {campo('rg', 'RG*')}
             {campo('telefone', 'Telefone Principal', 'tel')}
-            {campo('serie', 'Série')}
+            {campo('serie', 'Série*')}
             <label className="campo-form">
-              Período
+              Período*
               <select name="periodo" value={aluno.periodo} onChange={atualizarAluno}>
                 <option value="">Selecione o período</option>
                 <option value="manha">Manhã</option>
@@ -380,22 +400,22 @@ function CadastroAluno({ aoNavegar }) {
         <>
           <h2>Ficha de Matrícula - {mae ? 'Mãe' : 'Pai'}</h2>
           {erroEtapa && <p className="mensagem-erro-etapa" style={{ color: '#d9534f', marginBottom: '10px' }}>{erroEtapa}</p>}
-          <p>Ao informar o CPF, os dados de um responsável já cadastrado serão preenchidos automaticamente.</p>
-          {consultasCpf[p]?.status === 'carregando' && <p role="status">Consultando CPF...</p>}
-          {consultasCpf[p]?.status === 'concluida' && <p role="status">{consultasCpf[p].responsavel ? 'Responsável encontrado. Os dados e a foto cadastrados serão reutilizados.' : 'CPF ainda não cadastrado. Preencha os dados do responsável.'}</p>}
+          {/* <p>Ao informar o CPF, os dados de um responsável já cadastrado serão preenchidos automaticamente.</p> */}
+          {/* {consultasCpf[p]?.status === 'carregando' && <p role="status">Consultando CPF...</p>}
+          {consultasCpf[p]?.status === 'concluida' && <p role="status">{consultasCpf[p].responsavel ? 'Responsável encontrado. Os dados e a foto cadastrados serão reutilizados.' : 'CPF ainda não cadastrado. Preencha os dados do responsável.'}</p>} */}
           <div className="form-colunas">
             {foto(`foto${p}`)}
             <div className="grade responsavel">
-              {campo(`nome${p}`, 'Nome')}
+              {campo(`nome${p}`, 'Nome*')}
               {campo(`nis${p}`, 'NIS')}
-              {campo(`nascimento${p}`, 'Data de Nascimento', 'date')}
-              {campo(`cpf${p}`, 'CPF do responsável *', 'text', { maxLength: 14 })}
-              {campo(`escolaridade${p}`, 'Grau de escolaridade')}
-              {campo(`rg${p}`, 'RG')}
-              {campo(`telefone${p}`, 'Telefone', 'tel')}
-              {campo(`profissao${p}`, 'Profissão')}
-              {campo(`enderecoComercial${p}`, 'Endereço Comercial')}
-              {campo(`salario${p}`, 'Salário', 'number')}
+              {campo(`nascimento${p}`, 'Data de Nascimento*', 'date')}
+              {campo(`cpf${p}`, 'CPF do responsável*', 'text', { maxLength: 14 })}
+              {campo(`escolaridade${p}`, 'Grau de escolaridade*')}
+              {campo(`rg${p}`, 'RG*')}
+              {campo(`telefone${p}`, 'Telefone*', 'tel')}
+              {campo(`profissao${p}`, 'Profissão*')}
+              {campo(`enderecoComercial${p}`, 'Endereço Comercial*')}
+              {campo(`salario${p}`, 'Salário*', 'number', { min: 0, max: 99999999.99, step: '0.01' })}
             </div>
           </div>
         </>
@@ -467,7 +487,7 @@ function CadastroAluno({ aoNavegar }) {
           {campo('gas', 'Gás', 'number')}
           {campo('alimentacao', 'Alimentação', 'number')}
           {campo('rendaTotal', 'Renda Total', 'number')}
-          {campo('rendaPerCapita', 'Renda Percapto', 'number')}
+          {campo('rendaPerCapita', 'Renda por pessoa', 'number')}
         </div>
 
         <h3>Benefícios</h3>
@@ -564,7 +584,7 @@ function CadastroAluno({ aoNavegar }) {
     )
   }
 
-  return <main className="cadastro-pagina"><aside className="menu"><img className="logo" src={logo} alt="Logo Recanto Betel" /><nav><button className="item-menu" onClick={() => aoNavegar('inicio')}><Icone nome="inicio" /><span>Início</span></button><button className="item-menu selecionado" onClick={() => aoNavegar('alunos')}><Icone nome="alunos" /><span>Alunos</span></button><button className="item-menu" onClick={() => aoNavegar('responsaveis')}><Icone nome="responsaveis" /><span>Responsáveis</span></button></nav></aside><section className="area-principal"><header className="cabecalho"><h1>Recanto Betel</h1><span className="perfil-cadastro"><Icone nome="perfil" tamanho={32} />{usuario?.name || 'Usuário'}</span></header><div className="conteudo-cadastro"><div className="progresso">{['Matrícula', 'Saúde', 'Autorizações'].map((nome, i) => <div className={`passo ${grupo >= i + 1 ? 'ativo' : ''}`} key={nome}><b>{i + 1}</b><span>{nome}</span></div>)}</div><section className="cartao-cadastro">{etapa()}<footer className="acoes"><button type="button" className="voltar" onClick={voltar}>Voltar</button><button type="button" className="prosseguir" onClick={avancar}>{etapaAtual === 9 ? 'Finalizar' : 'Prosseguir'}</button></footer></section></div></section></main>
+  return <main className="cadastro-pagina"><aside className="menu menu-lateral"><img className="logo" src={logo} alt="Logo Recanto Betel" /><nav><button className="item-menu" onClick={() => aoNavegar('inicio')}><Icone nome="inicio" /><span>Início</span></button><button className="item-menu selecionado" onClick={() => aoNavegar('alunos')}><Icone nome="alunos" /><span>Alunos</span></button><button className="item-menu" onClick={() => aoNavegar('responsaveis')}><Icone nome="responsaveis" /><span>Responsáveis</span></button></nav><AtalhoAdministrador aoNavegar={aoNavegar} /></aside><section className="area-principal"><header className="cabecalho"><h1>Recanto Betel</h1><span className="perfil-cadastro"><Icone nome="perfil" tamanho={32} />{usuario?.name || 'Usuário'}</span></header><div className="conteudo-cadastro"><div className="progresso">{['Matrícula', 'Saúde', 'Autorizações'].map((nome, i) => <div className={`passo ${grupo >= i + 1 ? 'ativo' : ''}`} key={nome}><b>{i + 1}</b><span>{nome}</span></div>)}</div><section className="cartao-cadastro">{etapa()}<footer className="acoes"><button type="button" className="voltar" onClick={voltar}>Voltar</button><button type="button" className="prosseguir" onClick={avancar}>{etapaAtual === 9 ? 'Finalizar' : 'Prosseguir'}</button></footer></section></div></section></main>
 }
 
 export default CadastroAluno

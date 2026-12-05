@@ -1,10 +1,14 @@
+import FotoPessoa from '../components/FotoPessoa'
+import AtalhoAdministrador from '../components/AtalhoAdministrador'
+import { contemTexto, contemNumero, correspondeBusca } from '../utils/filtrosCadastro'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getDisplayName, getStoredAuthUser } from '../authUser'
 import './Alunos.css'
 import './Responsaveis.css'
 import logo from '../assets/logo.png'
+import { ESCOLARIDADES } from '../constants/escolaridades'
 import { buscarResponsaveis } from '../utils/responsaveisApi'
-import { dataBr, fotoUrl } from '../utils/alunosApi'
+import { dataBr } from '../utils/alunosApi'
 import { buscarAlunos } from '../utils/alunosApi'
 import { consultarCpf, salvarResponsavel } from '../utils/responsaveisApi'
 import { cpfValido, normalizarCpf } from '../utils/cpf'
@@ -42,7 +46,7 @@ function Icone({ nome, tamanho = 26 }) {
 
 function NavegacaoResponsaveis({ rota, aoNavegar }) {
   return (
-    <aside className="menu" aria-label="Navegação principal">
+    <aside className="menu menu-lateral" aria-label="Navegação principal">
       <img className="logo" src={logo} alt="Logo Recanto Betel" />
       <nav>
         <button type="button" className={`item-menu ${rota === 'inicio' ? 'selecionado' : ''}`} onClick={() => aoNavegar('inicio')}>
@@ -55,6 +59,7 @@ function NavegacaoResponsaveis({ rota, aoNavegar }) {
           <Icone nome="responsaveis" /><span>Responsáveis</span>
         </button>
       </nav>
+      <AtalhoAdministrador aoNavegar={aoNavegar} />
     </aside>
   )
 }
@@ -141,9 +146,12 @@ function ModalFiltro({ filtros, setFiltros, fechar, aplicar }) {
 function CartaoResponsavel({ responsavel, abrir }) {
   return (
     <button className="responsavel-cartao" type="button" onClick={() => abrir(responsavel.id)}>
-      {responsavel.foto
-        ? <img className="responsavel-cartao-foto" src={fotoUrl(responsavel.foto)} alt="" />
-        : <span className="responsavel-cartao-iniciais">{responsavel.nome.slice(0, 1)}</span>}
+      <FotoPessoa
+        tipo="responsaveis"
+        pessoa={responsavel}
+        className="responsavel-cartao-foto"
+        alternativa={<span className="responsavel-cartao-iniciais">{responsavel.nome.slice(0, 1)}</span>}
+      />
       <span className="responsavel-cartao-campos">
         <span><small>Nome</small><strong>{responsavel.nome}</strong></span>
         <span><small>Profissão</small><strong>{responsavel.profissao}</strong></span>
@@ -164,11 +172,11 @@ function DetalhesResponsavel({ responsavel }) {
         </header>
         <div className="responsavel-painel-perfil">
           <div className="responsavel-avatar-grande">
-            {responsavel.foto ? <img src={fotoUrl(responsavel.foto)} alt="" /> : responsavel.nome.slice(0, 1)}
+            <FotoPessoa tipo="responsaveis" pessoa={responsavel} alternativa={responsavel.nome.slice(0, 1)} />
           </div>
           <div className="responsavel-nome">
             <h3>{responsavel.nome}</h3>
-            <strong>NIS: {responsavel.nis}</strong>
+            <strong>NIS: {responsavel.nis || 'Não informado'}</strong>
           </div>
           <p>Data de cadastro: {dataBr(responsavel.cadastro)}</p>
         </div>
@@ -180,7 +188,7 @@ function DetalhesResponsavel({ responsavel }) {
           {responsavel.alunos.length
             ? responsavel.alunos.map((aluno) => (
               <article className="responsavel-dependente" key={aluno.id}>
-                <span className="responsavel-dependente-avatar">{aluno.foto ? <img src={fotoUrl(aluno.foto)} alt="" /> : aluno.nome.slice(0, 1)}</span>
+                <span className="responsavel-dependente-avatar"><FotoPessoa tipo="alunos" pessoa={aluno} alternativa={aluno.nome.slice(0, 1)} /></span>
                 <span><strong>{aluno.nome}</strong><small>Parentesco: {aluno.parentesco}</small></span>
               </article>
             ))
@@ -281,7 +289,7 @@ function FormularioResponsavel({ aoNavegar }) {
         setFoto(null)
         if (urlPrevia.current) URL.revokeObjectURL(urlPrevia.current)
         urlPrevia.current = null
-        setPrevia(pessoa.foto ? fotoUrl(`/storage/${pessoa.foto}`) : null)
+        setPrevia(null)
       }
     } catch (falha) { if (consulta === consultaAtual.current.id) setErro(falha.message) }
     finally { if (consulta === consultaAtual.current.id) setConsultando(false) }
@@ -354,12 +362,19 @@ function FormularioResponsavel({ aoNavegar }) {
           <fieldset className="responsavel-form-sem-borda" disabled={salvando}>
           <div className="responsavel-formulario">
             <div className="responsavel-foto-coluna">
-              <div className="responsavel-foto-area">{previa ? <img src={previa} alt="Foto do responsável" /> : <span>Sem foto</span>}</div>
+              <div className="responsavel-foto-area">
+                {previa ? <img src={previa} alt="Foto do responsável" /> : (
+                  <FotoPessoa tipo="responsaveis" pessoa={existente} alt="Foto do responsável" alternativa={<span>Sem foto</span>} />
+                )}
+              </div>
               <label className="responsavel-enviar-foto"><input type="file" accept="image/jpeg,image/png,image/webp" disabled={!!existente} onChange={onFotoChange} /><span>Enviar Foto</span></label>
             </div>
             <div className="responsavel-campos">
               {camposResponsavel.map(([chave, rotulo, tipo]) => <label key={chave} className={`responsavel-campo ${chave === 'endereco_comercial' ? 'responsavel-campo-largo' : ''}`}>
-                <span>{rotulo}</span><input type={tipo} name={chave} value={dados[chave]} onChange={alterarCampo} onBlur={chave === 'cpf' ? buscarCpf : undefined} readOnly={!!existente && chave !== 'cpf'} min={tipo === 'number' ? 0 : undefined} step={tipo === 'number' ? '0.01' : undefined} />
+                <span>{rotulo}</span>{chave === 'escolaridade' ? <select name={chave} value={dados[chave]} onChange={alterarCampo} disabled={!!existente}>
+                  <option value="">Selecione a escolaridade</option>
+                  {ESCOLARIDADES.map((opcao) => <option key={opcao} value={opcao}>{opcao}</option>)}
+                </select> : <input type={tipo} name={chave} value={dados[chave]} onChange={alterarCampo} onBlur={chave === 'cpf' ? buscarCpf : undefined} readOnly={!!existente && chave !== 'cpf'} min={tipo === 'number' ? 0 : undefined} step={tipo === 'number' ? '0.01' : undefined} />}
               </label>)}
             </div>
           </div>
@@ -370,11 +385,11 @@ function FormularioResponsavel({ aoNavegar }) {
             {erroAlunos && <p role="alert">{erroAlunos}</p>}
             {!carregando && !erroAlunos && !alunosFiltrados.length && <p>Nenhum aluno disponível para esta pesquisa.</p>}
             <div className="responsavel-alunos-disponiveis">{alunosFiltrados.map((aluno) => <button key={aluno.id} type="button" className="responsavel-aluno-card" onClick={() => setAlunosSelecionados((atuais) => atuais.some((item) => item.id === aluno.id) ? atuais : [...atuais, { ...aluno, parentesco: '', e_responsavel_legal: false, autorizado_retirar: false }])}>
-              {aluno.foto && <img src={fotoUrl(aluno.foto)} alt="" />}<span>{aluno.nome}</span>
+              <FotoPessoa tipo="alunos" pessoa={aluno} /><span>{aluno.nome}</span>
             </button>)}</div>
             {alunosSelecionados.map((aluno) => <div key={aluno.id} className="responsavel-vinculo-item">
               <div className="responsavel-selecionado-card"><div className="responsavel-selecionado-info">
-                {aluno.foto && <img src={fotoUrl(aluno.foto)} alt="" />}<div><strong>{aluno.nome}</strong><p>Data de Nascimento: {dataBr(aluno.nascimento)}</p><p>Telefone Principal: {aluno.telefone || 'Não informado'}</p></div>
+                <FotoPessoa tipo="alunos" pessoa={aluno} /><div><strong>{aluno.nome}</strong><p>Data de Nascimento: {dataBr(aluno.nascimento)}</p><p>Telefone Principal: {aluno.telefone || 'Não informado'}</p></div>
               </div><button type="button" className="responsavel-remover" onClick={() => setAlunosSelecionados((atuais) => atuais.filter((item) => item.id !== aluno.id))} aria-label={`Remover ${aluno.nome}`}><Icone nome="fechar" tamanho={28} /></button></div>
               <div className="responsavel-vinculo-opcoes">
                 <label>Parentesco * <select aria-label={`Parentesco com ${aluno.nome}`} value={aluno.parentesco} onChange={(e) => alterarVinculo(aluno.id, 'parentesco', e.target.value)}><option value="">Selecione</option><option value="Mãe">Mãe</option><option value="Pai">Pai</option></select></label>
@@ -395,6 +410,7 @@ function Responsaveis({ rota, aoNavegar }) {
   const [busca, setBusca] = useState('')
   const [modalFiltroAberto, setModalFiltroAberto] = useState(false)
   const [filtros, setFiltros] = useState(filtrosVazios)
+  const [filtrosAplicados, setFiltrosAplicados] = useState(filtrosVazios)
   const [resultado, setResultado] = useState(null)
   const [erro, setErro] = useState('')
   const detalhe = rota.startsWith('responsaveis/') && rota !== 'responsaveis/novo'
@@ -408,6 +424,14 @@ function Responsaveis({ rota, aoNavegar }) {
   }, [rota, detalhe])
   const carregando = !erro && resultado?.rota !== rota
   const responsaveis = resultado?.rota === rota ? (resultado.dados.responsaveis || []) : []
+  const { nome, cpf, telefone, nis } = filtrosAplicados
+  const responsaveisVisiveis = responsaveis.filter((responsavel) =>
+    correspondeBusca(busca, [responsavel.nome, responsavel.profissao], [responsavel.cpf, responsavel.telefone, responsavel.nis])
+    && contemTexto(responsavel.nome, nome)
+    && contemNumero(responsavel.cpf, cpf)
+    && contemNumero(responsavel.telefone, telefone)
+    && contemNumero(responsavel.nis, nis)
+  )
   const responsavelSelecionado = rota.startsWith('responsaveis/') && rota !== 'responsaveis/novo'
     ? (resultado?.rota === rota ? resultado.dados.responsavel : null)
     : null
@@ -427,11 +451,13 @@ function Responsaveis({ rota, aoNavegar }) {
   }
 
   function abrirFiltro() {
+    setFiltros(filtrosAplicados)
     setModalFiltroAberto(true)
   }
 
   function aplicarFiltros() {
-    setModalFiltroAberto(false)
+    setFiltrosAplicados(filtros)
+    fecharFiltro()
   }
 
   function pesquisar(evento) {
@@ -445,9 +471,9 @@ function Responsaveis({ rota, aoNavegar }) {
         <Cabecalho aoNavegar={aoNavegar} />
         {detalhe ? (
           <div className="responsaveis-conteudo">
-            <button className="responsavel-voltar" type="button" onClick={() => aoNavegar('responsaveis')}>
+            {/* <button className="responsavel-voltar" type="button" onClick={() => aoNavegar('responsaveis')}>
               <Icone nome="voltar" tamanho={19} /> Voltar para Responsáveis
-            </button>
+            </button> */}
             {erro && <p role="alert">{erro}</p>}
             {carregando && <p role="status">Carregando responsável...</p>}
             {responsavelSelecionado && <DetalhesResponsavel responsavel={responsavelSelecionado} />}
@@ -472,8 +498,10 @@ function Responsaveis({ rota, aoNavegar }) {
             <section className="responsaveis-lista" aria-label="Lista de responsáveis">
               {erro && <p role="alert">{erro}</p>}
               {carregando && <p role="status">Carregando responsáveis...</p>}
-              {!erro && !carregando && !responsaveis.length && <p>Nenhum responsável cadastrado.</p>}
-              {responsaveis.map((responsavel) => (
+              {!erro && !carregando && !responsaveisVisiveis.length && (
+                <p>{responsaveis.length ? 'Nenhum responsável encontrado.' : 'Nenhum responsável cadastrado.'}</p>
+              )}
+              {responsaveisVisiveis.map((responsavel) => (
                 <CartaoResponsavel key={responsavel.id} responsavel={responsavel} abrir={abrirResponsavel} />
               ))}
             </section>

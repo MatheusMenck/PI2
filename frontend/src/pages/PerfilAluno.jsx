@@ -1,8 +1,10 @@
+import FotoPessoa from '../components/FotoPessoa'
+import AtalhoAdministrador from '../components/AtalhoAdministrador'
 import { useEffect, useMemo, useState } from 'react'
 import { getDisplayName, getStoredAuthUser } from '../authUser'
 import './PerfilAluno.css'
 import logo from '../assets/logo.png'
-import { buscarAlunos, dataBr, fotoUrl } from '../utils/alunosApi'
+import { buscarAlunos, cadastrarRelato, dataBr } from '../utils/alunosApi'
 
 const menu = [
   { id: 'inicio', icone: 'inicio', texto: 'Início' },
@@ -87,7 +89,11 @@ function simNao(valor) {
 function PerfilAluno({ rota, aoNavegar }) {
   const id = rota.split('/')[1]
   const usuario = getStoredAuthUser()
-  const [etapaAtual, setEtapaAtual] = useState(1)
+  const abrindoRelato = rota.split('/')[2] === 'relatos'
+  const [etapaAtual, setEtapaAtual] = useState(abrindoRelato ? 4 : 1)
+  const [formRelatoAberto, setFormRelatoAberto] = useState(abrindoRelato)
+  const [salvandoRelato, setSalvandoRelato] = useState(false)
+  const [erroRelato, setErroRelato] = useState('')
   const [dadosAluno, setDadosAluno] = useState(null)
   const [erro, setErro] = useState('')
   const [editando, setEditando] = useState(false)
@@ -151,6 +157,7 @@ function PerfilAluno({ rota, aoNavegar }) {
               <div className="pessoa" key={pessoa.id_pessoa_autorizada}><span><b>{pessoa.nome}</b><small>☎ {pessoa.telefone || 'Não informado'}</small></span><em>{pessoa.parentesco}</em></div>
             ))}
           </>}
+          <br></br>
           <small>Autorização Odontológica:</small>
           <b>{simNao(dadosAluno.saude?.autoriza_atendimento_odontologico)}</b>
         </Bloco>
@@ -193,7 +200,6 @@ function PerfilAluno({ rota, aoNavegar }) {
     return (
       <div className="grade-saude">
         <Bloco titulo="Doenças e Alergias">
-          <small>Alergias Catalogadas</small>
           <p>{saude.descricao_alergia
             ? <mark>{saude.descricao_alergia}</mark>
             : saude.possui_alergia === false ? 'Nenhuma alergia informada' : 'Não informado'}</p>
@@ -215,7 +221,7 @@ function PerfilAluno({ rota, aoNavegar }) {
           {saude.descricao_cirurgias && <div className="caixa-texto">{saude.descricao_cirurgias}</div>}
         </Bloco>
         <Bloco titulo="Antecedentes Familiares">
-          <div className="caixa-texto">Relatos de Antecedências<br /><small>{saude.antecedentes_familiares || 'Não informado'}</small></div>
+          <div className="caixa-texto">Relatos de Antecedências<br /><small>{saude.antecedentes_familiares || 'Nenhuma'}</small></div>
         </Bloco>
         <Bloco titulo="Hábitos">
           <div className="caixa-texto">{saude.habitos || 'Não informado'}</div>
@@ -237,12 +243,40 @@ function PerfilAluno({ rota, aoNavegar }) {
     )
   }
 
+  async function salvarRelato(evento) {
+    evento.preventDefault()
+    setErroRelato('')
+    const dados = Object.fromEntries(new FormData(evento.currentTarget))
+    setSalvandoRelato(true)
+    try {
+      const { relato } = await cadastrarRelato(id, dados)
+      setDadosAluno((aluno) => ({ ...aluno, relatos: [relato, ...(aluno.relatos ?? [])] }))
+      setFormRelatoAberto(false)
+    } catch (falha) {
+      setErroRelato(falha.message)
+    } finally {
+      setSalvandoRelato(false)
+    }
+  }
+
   function relatos() {
     return (
       <Bloco titulo="Histórico de Relatos" classe="historico">
-        <button className="novo-relato" type="button">
-          Novo Relato <Icone nome="adicionar" tamanho={20} />
-        </button>
+        {formRelatoAberto ? (
+          <form onSubmit={salvarRelato}>
+            <fieldset disabled={salvandoRelato}>
+              <label>Título <input name="titulo" maxLength={150} required /></label>
+              <label>Descrição <textarea name="descricao" required /></label>
+              <button type="submit">{salvandoRelato ? 'Salvando…' : 'Salvar relato'}</button>
+              <button type="button" onClick={() => { setFormRelatoAberto(false); setErroRelato('') }}>Cancelar</button>
+            </fieldset>
+            {erroRelato && <p role="alert">{erroRelato}</p>}
+          </form>
+        ) : (
+          <button className="novo-relato" type="button" onClick={() => setFormRelatoAberto(true)}>
+            Novo Relato <Icone nome="adicionar" tamanho={20} />
+          </button>
+        )}
         {!(dadosAluno.relatos ?? []).length && <p>Nenhum relato cadastrado.</p>}
         {(dadosAluno.relatos ?? []).map((relato) => (
           <article className="relato" key={relato.id_relato}>
@@ -258,7 +292,7 @@ function PerfilAluno({ rota, aoNavegar }) {
 
   return (
     <main className="perfil-aluno">
-      <aside className="menu-perfil" aria-label="Navegação principal">
+      <aside className="menu-perfil menu-lateral" aria-label="Navegação principal">
         <img src={logo} alt="Logo Recanto Betel" />
         {menu.map((item) => (
           <button
@@ -271,6 +305,7 @@ function PerfilAluno({ rota, aoNavegar }) {
             <span>{item.texto}</span>
           </button>
         ))}
+        <AtalhoAdministrador aoNavegar={aoNavegar} />
       </aside>
 
       <section className="perfil-area">
@@ -288,7 +323,7 @@ function PerfilAluno({ rota, aoNavegar }) {
           {dadosAluno && <>
             <section className="cabecalho-aluno">
               <div className="avatar-aluno">
-                {dadosAluno.foto ? <img src={fotoUrl(dadosAluno.foto)} alt="" /> : iniciais}
+                <FotoPessoa tipo="alunos" pessoa={dadosAluno} alternativa={iniciais} />
               </div>
               <div className="aluno-identificacao">
                 <h2>{dadosAluno.nome}</h2>

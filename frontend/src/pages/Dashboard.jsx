@@ -1,3 +1,4 @@
+import AtalhoAdministrador from '../components/AtalhoAdministrador'
 import { useEffect, useState } from 'react'
 import { buscarIndicadores } from '../utils/dashboardApi'
 import './Dashboard.css'
@@ -11,7 +12,6 @@ function Icon({ name, size = 24 }) {
     students: <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="10" r="2.2" /><path d="M5.5 16c.7-2.3 5.3-2.3 6 0M14 9h4M14 13h4M14 17h3" /></>,
     guardians: <><circle cx="9" cy="8" r="3.5" /><circle cx="16.5" cy="8" r="2.5" /><path d="M2.5 20c.7-3.5 3-5.2 6.5-5.2s5.8 1.7 6.5 5.2M15.5 14.5c3.2.4 5.1 2.1 5.6 5" /></>,
     plus: <path d="M12 5v14M5 12h14" />,
-    report: <><path d="M6 3h9l3 3v15H6Z" /><path d="M9 11h6M9 15h6M15 3v4h4" /></>,
     profile: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="9" r="3" /><path d="M6.5 19c.9-3 3-4.5 5.5-4.5s4.6 1.5 5.5 4.5" /></>,
   }
   return <svg {...props}>{paths[name]}</svg>
@@ -48,7 +48,7 @@ function Dashboard({ rota, aoNavegar }) {
 
   return (
     <div className="dashboard">
-      <aside className="dashboard-sidebar" aria-label="Navegação principal">
+      <aside className="dashboard-sidebar menu-lateral" aria-label="Navegação principal">
         <div className="dashboard-brand"><img src={logo} alt="Logo Recanto Betel" /></div>
         <nav className="dashboard-nav">
           {links.map((link) => (
@@ -57,6 +57,7 @@ function Dashboard({ rota, aoNavegar }) {
             </button>
           ))}
         </nav>
+        <AtalhoAdministrador aoNavegar={aoNavegar} />
       </aside>
       <div className="dashboard-layout">
         <header className="dashboard-header">
@@ -72,16 +73,10 @@ function Dashboard({ rota, aoNavegar }) {
             <p>Pronto para o dia de hoje?</p>
           </section>
 
-          <section className="dashboard-actions" aria-label="Ações futuras">
-            <article 
-    onClick={() => navegar('alunos/novo')} 
-    style={{ cursor: 'pointer' }}
-  >
-    <span>Adicionar Aluno</span>
-    <Icon name="plus" size={25} />
-  </article>
-            <article><span>Adicionar Responsavel</span><Icon name="plus" size={25} /></article>
-            <article><span>Adicionar Relatos</span><Icon name="plus" size={25} /></article>
+          <section className="dashboard-actions" aria-label="Ações do dashboard">
+            <button type="button" onClick={() => navegar('alunos/novo')}><span>Adicionar Aluno</span><Icon name="plus" size={25} /></button>
+            <button type="button" onClick={() => navegar('responsaveis/novo')}><span>Adicionar Responsável</span><Icon name="plus" size={25} /></button>
+            <button type="button" onClick={() => navegar('alunos/relatos')}><span>Adicionar Relatos</span><Icon name="plus" size={25} /></button>
           </section>
 
           {erro && <p role="alert">{erro}</p>}
